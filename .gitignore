@@ -1,0 +1,10 @@
+node_modules
+.env
+.env.local
+dist
+.next
+coverage
+uploads
+backend/uploads
+backend/prisma/dev.db
+*.log

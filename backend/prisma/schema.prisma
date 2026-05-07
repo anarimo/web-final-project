@@ -1,0 +1,153 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ChatType {
+  PRIVATE
+  GROUP
+  SUPERGROUP
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum AttachmentType {
+  IMAGE
+  VIDEO
+  AUDIO
+  DOCUMENT
+}
+
+enum NotificationType {
+  NEW_MESSAGE
+  GROUP_INVITE
+  MENTION
+}
+
+enum UserPresence {
+  ONLINE
+  OFFLINE
+  TYPING
+}
+
+model User {
+  id           String          @id @default(cuid())
+  email        String          @unique
+  username     String          @unique
+  passwordHash String
+  displayName  String
+  bio          String?
+  avatarUrl    String?
+  presence     UserPresence    @default(OFFLINE)
+  statusText   String?
+  lastSeenAt   DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  memberships  ChatMember[]
+  messages     Message[]
+  notifications Notification[] @relation("NotificationRecipient")
+}
+
+model Chat {
+  id          String       @id @default(cuid())
+  type        ChatType
+  title       String?
+  description String?
+  avatarUrl   String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  members     ChatMember[]
+  messages    Message[]
+  topics      Topic[]
+}
+
+model ChatMember {
+  id        String     @id @default(cuid())
+  chatId    String
+  userId    String
+  role      MemberRole @default(MEMBER)
+  joinedAt  DateTime   @default(now())
+  chat      Chat       @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([chatId, userId])
+}
+
+model Topic {
+  id        String   @id @default(cuid())
+  chatId    String
+  title     String
+  createdAt DateTime @default(now())
+  chat      Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  messages  Message[]
+}
+
+model Message {
+  id              String       @id @default(cuid())
+  chatId          String
+  senderId        String
+  content         String?
+  editedAt        DateTime?
+  deletedAt       DateTime?
+  replyToMessageId String?
+  topicId         String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  chat            Chat         @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender          User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  attachments     Attachment[]
+  reads           MessageRead[]
+  topic           Topic?       @relation(fields: [topicId], references: [id])
+}
+
+model MessageRead {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  readAt    DateTime @default(now())
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+}
+
+model Attachment {
+  id        String         @id @default(cuid())
+  messageId String
+  type      AttachmentType
+  fileName  String
+  fileUrl   String
+  mimeType  String
+  size      Int
+  createdAt DateTime       @default(now())
+  message   Message        @relation(fields: [messageId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id          String           @id @default(cuid())
+  userId      String
+  type        NotificationType
+  title       String
+  content     String
+  chatId      String?
+  readAt      DateTime?
+  createdAt   DateTime         @default(now())
+  recipient   User             @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CallSession {
+  id          String    @id @default(cuid())
+  chatId      String
+  callerId    String
+  calleeId    String?
+  state       String
+  startedAt   DateTime  @default(now())
+  endedAt     DateTime?
+}
