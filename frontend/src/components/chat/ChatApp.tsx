@@ -2,10 +2,9 @@
 
 import Link from "next/link";
 import clsx from "clsx";
-import type { MouseEvent } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bookmark,
   Check,
   ChevronLeft,
   Hash,
@@ -17,13 +16,10 @@ import {
   Mic,
   MoreVertical,
   Paperclip,
-  PanelRightClose,
-  PanelRightOpen,
   Phone,
   Pin,
   Search,
   Send,
-  Settings,
   Smile,
   Users,
   UserCircle2,
@@ -38,26 +34,51 @@ import { formatChatTime } from "@/lib/datetime";
 import { chatPartnerAvatar, chatPartnerName, isPeerOnline, peerStatusLine, userStatusLine } from "@/lib/chatDisplay";
 import { getAttachmentVisualKind } from "./attachmentKind";
 
+const EMOJI_PALETTE = [
+  "😀", "😁", "😂", "🤣", "😊", "😍", "😘", "😎",
+  "🤔", "😐", "😴", "😭", "😡", "🤯", "🥳", "🤝",
+  "👍", "👎", "👏", "🙏", "💪", "🔥", "✨", "💯",
+  "❤️", "💔", "💖", "💜", "🧡", "💚", "💙", "🤍",
+  "🎉", "🎁", "🎂", "🍕", "☕", "🍻", "⚽", "🏆"
+];
+
 function MessageAttachmentBlock({
   a,
-  toAssetUrl
+  toAssetUrl,
+  onOpenMedia
 }: {
   a: Attachment;
   toAssetUrl: (path?: string | null) => string;
+  onOpenMedia?: (url: string, type: "IMAGE" | "VIDEO") => void;
 }) {
   const src = toAssetUrl(a.file_url);
   const kind = getAttachmentVisualKind(a);
   if (kind === "image") {
     return (
       <figure className="group/mt relative mt-2 overflow-hidden rounded-xl bg-[#eef1f6] ring-1 ring-black/8">
-        <a href={src} target="_blank" rel="noreferrer" className="block outline-none focus-visible:ring-2 focus-visible:ring-[#2b8fe6]">
-          <img
-            alt={a.file_name}
-            src={src}
-            loading="lazy"
-            className="max-h-[min(360px,60vh)] w-full cursor-zoom-in bg-white object-cover"
-          />
-        </a>
+        {onOpenMedia ? (
+          <button
+            type="button"
+            className="block w-full outline-none focus-visible:ring-2 focus-visible:ring-[#2b8fe6]"
+            onClick={() => onOpenMedia(src, "IMAGE")}
+          >
+            <img
+              alt={a.file_name}
+              src={src}
+              loading="lazy"
+              className="max-h-[min(360px,60vh)] w-full cursor-zoom-in bg-white object-cover"
+            />
+          </button>
+        ) : (
+          <a href={src} target="_blank" rel="noreferrer" className="block outline-none focus-visible:ring-2 focus-visible:ring-[#2b8fe6]">
+            <img
+              alt={a.file_name}
+              src={src}
+              loading="lazy"
+              className="max-h-[min(360px,60vh)] w-full cursor-zoom-in bg-white object-cover"
+            />
+          </a>
+        )}
         <figcaption className="pointer-events-none absolute bottom-0 left-0 right-0 truncate bg-gradient-to-t from-black/60 to-transparent px-2 pb-1.5 pt-6 text-[11px] text-white/95 opacity-0 transition group-hover/mt:opacity-100">
           {a.file_name}
         </figcaption>
@@ -71,7 +92,7 @@ function MessageAttachmentBlock({
           controls
           playsInline
           preload="metadata"
-          className="max-h-[min(360px,60vh)] w-full bg-black object-cover"
+          className="max-h-[min(360px,60vh)] w-full bg-black object-contain"
           src={src}
         />
         <figcaption className="border-t border-white/10 bg-black/70 px-2.5 py-1.5 text-[11px] font-medium text-white/90">
@@ -135,31 +156,51 @@ function formatRecordTime(totalSec: number) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+function dayKey(value: string) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function dayLabel(value: string) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "Recent";
+  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
 function ChatAppInner() {
   const c = useChatController();
   const voice = useVoiceRecorder();
   const bottomRef = useRef<HTMLDivElement>(null);
   const [navOpen, setNavOpen] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 768px)");
-    const apply = () => {
-      if (mq.matches) setNavOpen(true);
-    };
-    apply();
-    mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
-  }, []);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [chatInfoOpen, setChatInfoOpen] = useState(false);
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState("");
+  const [highlightMessageId, setHighlightMessageId] = useState<number | null>(null);
   const [mobilePane, setMobilePane] = useState<"list" | "thread">("list");
   const [groupModal, setGroupModal] = useState(false);
   const [groupStep, setGroupStep] = useState<1 | 2>(1);
-  const [savedOpen, setSavedOpen] = useState(false);
   const [contactsOpen, setContactsOpen] = useState(false);
   const [forwardMsg, setForwardMsg] = useState<Message | null>(null);
   const [ctx, setCtx] = useState<{ x: number; y: number; message: Message } | null>(null);
   const [emojiPickerFor, setEmojiPickerFor] = useState<number | null>(null);
+  const [composerEmojiOpen, setComposerEmojiOpen] = useState(false);
+  const [hiddenMessageIds, setHiddenMessageIds] = useState<Record<number, true>>({});
+  const [mediaViewer, setMediaViewer] = useState<{ url: string; type: "IMAGE" | "VIDEO" } | null>(null);
   const pendingUnreadRef = useRef(0);
+
+  const insertEmojiIntoComposer = useCallback(
+    (emoji: string) => {
+      if (c.editingId !== null) {
+        c.setEditDraft(c.editDraft + emoji);
+      } else {
+        c.setNewMessage(c.newMessage + emoji);
+      }
+    },
+    [c]
+  );
   const [dividerAfterIndex, setDividerAfterIndex] = useState<number | null>(null);
+  const [chatFilter, setChatFilter] = useState<"all" | "unread" | "groups">("all");
 
   const selectChat = useCallback(
     (id: string) => {
@@ -187,9 +228,12 @@ function ChatAppInner() {
   }, [c.filteredMessages, c.activeChatId, c.messagesLoading]);
 
   useEffect(() => {
-    function onDocClick() {
+    function onDocClick(ev: MouseEvent) {
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest("[data-keep-open='true']")) return;
       setCtx(null);
       setEmojiPickerFor(null);
+      setComposerEmojiOpen(false);
     }
     document.addEventListener("click", onDocClick);
     return () => document.removeEventListener("click", onDocClick);
@@ -202,6 +246,17 @@ function ChatAppInner() {
     if (!ids.length) return null;
     return "Someone is typing…";
   }, [c.typingUsers]);
+
+  const chatSearchMatches = useMemo(() => {
+    const q = chatSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return c.filteredMessages
+      .filter((m) => !hiddenMessageIds[m.id])
+      .filter((m) => !m.is_deleted && (m.content ?? "").toLowerCase().includes(q))
+      .slice()
+      .reverse()
+      .slice(0, 30);
+  }, [chatSearchQuery, c.filteredMessages, hiddenMessageIds]);
 
   const mediaInChat = useMemo(() => {
     const list: { url: string; type: string }[] = [];
@@ -236,6 +291,13 @@ function ChatAppInner() {
     return [...new Set(found)].slice(-8).reverse();
   }, [c.messages]);
 
+  const visibleChats = useMemo(() => {
+    if (chatFilter === "all") return c.chats;
+    if (chatFilter === "unread") return c.chats.filter((chat) => (c.unreadByChat[chat.id] ?? 0) > 0);
+    if (chatFilter === "groups") return c.chats.filter((chat) => chat.type === "GROUP" || chat.type === "SUPERGROUP");
+    return c.chats;
+  }, [c.chats, c.unreadByChat, chatFilter]);
+
   if (c.initialLoad || !c.me) {
     return (
       <div className="flex h-screen flex-col gap-3 bg-[#f5f7fa] p-4 md:flex-row md:p-5">
@@ -257,6 +319,13 @@ function ChatAppInner() {
 
   const me = c.me;
   const active = c.activeChat;
+  const detailsAvatarUrl = active ? c.toAssetUrl(chatPartnerAvatar(active)) : c.toAssetUrl(me.avatar_url);
+  const detailsName = active ? chatPartnerName(active) : me.display_name;
+  const detailsUsername = active?.type === "PRIVATE" && active.peer_user ? `@${active.peer_user.username}` : null;
+  const detailsDescription =
+    active?.type === "PRIVATE" && active.peer_user
+      ? peerStatusLine(active.peer_user)
+      : [active?.type, active?.description].filter(Boolean).join(" · ") || null;
 
   const groupOrSuperSubtitle =
     active && active.type !== "PRIVATE"
@@ -271,8 +340,8 @@ function ChatAppInner() {
       : groupOrSuperSubtitle;
 
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#f5f7fa] text-[#1c2434]">
-      <div className="flex min-h-0 flex-1 gap-0 md:gap-2 md:p-2 lg:gap-3 lg:p-3">
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#eaf0f6] text-[#1c2434]">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1820px] flex-1 gap-0 px-0 md:gap-2 md:px-2 md:py-2 lg:gap-3 lg:px-3 lg:py-3">
         {/* Main rail */}
         {/* Mobile overlay for left nav */}
         {navOpen ? (
@@ -286,13 +355,13 @@ function ChatAppInner() {
 
         <aside
           className={clsx(
-            "flex shrink-0 flex-col border-[#e6eaf0] bg-white shadow-sm transition-[width,transform] duration-200 ease-out md:rounded-l-2xl md:border-r lg:rounded-2xl lg:shadow-[0_4px_24px_-8px_rgba(28,36,52,0.12)]",
+            "flex shrink-0 flex-col border-[#deE7f2] bg-[#f8fbff] shadow-[0_8px_28px_-20px_rgba(24,55,88,0.5)] transition-[width,transform] duration-200 ease-out md:rounded-l-2xl md:border-r lg:rounded-2xl",
             "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:border-r",
             navOpen ? "max-md:translate-x-0" : "max-md:pointer-events-none max-md:-translate-x-full",
-            navOpen ? "w-56 md:w-56" : "w-56 max-md:w-56 md:w-[72px]"
+            navOpen ? "w-[88px] md:w-[88px]" : "w-0 max-md:w-[88px] md:w-0 md:overflow-hidden md:border-transparent md:shadow-none"
           )}
         >
-          <div className="flex flex-col items-center gap-1 border-b border-[#e6eaf0]/80 p-2 md:items-stretch md:p-3">
+          <div className="flex flex-col items-center gap-2 border-b border-[#e6eaf0]/80 px-2 py-3">
             <button
               type="button"
               className="flex h-11 w-11 items-center justify-center rounded-xl text-[#7a8499] transition hover:bg-[#f0f3f8] md:hidden"
@@ -304,17 +373,16 @@ function ChatAppInner() {
             <button
               type="button"
               onClick={() => {
-                setProfileOpen(true);
+                window.location.href = "/profile";
               }}
-              className="mx-auto transition hover:opacity-90"
+              className="mx-auto rounded-2xl p-1.5 transition hover:bg-[#edf4fc]"
             >
-              <Avatar url={c.toAssetUrl(me.avatar_url)} name={me.display_name} online={me.online_status === "ONLINE"} />
+              <Avatar url={c.toAssetUrl(me.avatar_url)} name={me.display_name} online size="sm" />
             </button>
-            <p className="hidden truncate px-1 text-center text-xs font-medium text-[#1c2434] md:block">{me.display_name}</p>
+            <p className="max-w-full truncate px-1 text-center text-[11px] font-semibold text-[#314157]">{me.display_name}</p>
           </div>
-          <nav className="flex flex-1 flex-col gap-0.5 p-2 md:p-2">
+          <nav className="flex flex-1 flex-col gap-1 p-2">
             <NavItem icon={UserCircle2} label="Profile" href="/profile" />
-            <NavItemButton icon={Bookmark} label="Saved" onClick={() => setSavedOpen(true)} />
             <NavItemButton
               icon={Users}
               label="New group"
@@ -324,7 +392,6 @@ function ChatAppInner() {
             />
             <NavItemButton icon={MessageSquare} label="Contacts" onClick={() => setContactsOpen(true)} />
             <NavItemButton icon={Phone} label="Calls" onClick={() => {}} className="text-[#aab3c5] hover:bg-transparent hover:text-[#aab3c5]" />
-            <NavItem icon={Settings} label="Settings" href="/profile" />
             <div className="flex-1" />
             <button
               type="button"
@@ -332,36 +399,29 @@ function ChatAppInner() {
                 localStorage.removeItem("token");
                 window.location.href = "/login";
               }}
-              className="flex items-center gap-3 rounded-xl px-2 py-2.5 text-sm font-medium text-red-600 transition hover:bg-red-50"
+              className="flex items-center gap-3 rounded-xl px-2 py-2.5 text-sm font-medium text-[#e14f5f] transition hover:bg-[#fdecef]"
             >
               <LogOut className="h-5 w-5 shrink-0 opacity-90" />
-              <span className="hidden md:inline">Logout</span>
+              <span className="hidden">Logout</span>
             </button>
           </nav>
-          <button
-            type="button"
-            className="mb-2 hidden h-10 items-center justify-center border-t border-[#e6eaf0] text-[#7a8499] transition hover:bg-[#f8f9fc] md:flex"
-            onClick={() => setNavOpen((v) => !v)}
-            aria-label="Toggle sidebar"
-          >
-            <PanelRightClose className={clsx("h-5 w-5 transition", !navOpen && "rotate-180")} />
-          </button>
         </aside>
 
         {/* Chat list column */}
         <section
           className={clsx(
-            "flex min-h-0 w-full flex-col overflow-hidden bg-white shadow-sm ring-1 ring-[#e6eaf0]/80 transition-[border-radius] duration-200 md:max-w-[380px] md:rounded-2xl lg:max-w-[400px]",
+            "flex min-h-0 w-full flex-col overflow-hidden bg-white shadow-[0_12px_34px_-24px_rgba(20,45,78,0.45)] ring-1 ring-[#dde7f2] transition-[border-radius] duration-200 md:max-w-[390px] md:rounded-2xl lg:max-w-[420px]",
             mobilePane === "thread" ? "hidden md:flex" : "flex rounded-none md:rounded-2xl"
           )}
         >
-          <header className="flex items-center gap-2 border-b border-[#e6eaf0] px-3 py-3 md:px-4">
+          <header className="sticky top-0 z-20 border-b border-[#e6eaf0] bg-white/95 px-3 py-3 backdrop-blur md:px-4">
+            <div className="mb-2 flex items-center gap-2">
             <button
               type="button"
               className={clsx(
-                "-ml-1 flex h-9 w-9 items-center justify-center rounded-lg text-[#7a8499] hover:bg-[#f0f3f8] md:hidden"
+                "-ml-1 flex h-9 w-9 items-center justify-center rounded-lg text-[#7a8499] hover:bg-[#f0f3f8]"
               )}
-              onClick={() => setNavOpen(true)}
+              onClick={() => setNavOpen((v) => !v)}
               aria-label="Open menu"
             >
               <Menu className="h-5 w-5" />
@@ -372,8 +432,30 @@ function ChatAppInner() {
                 value={c.search}
                 onChange={(e) => void c.searchPeople(e.target.value)}
                 placeholder="Search people"
-                className="w-full rounded-xl border border-[#e6eaf0] bg-[#f8f9fc] py-2.5 pl-9 pr-3 text-sm outline-none ring-[#dceefa]/0 transition placeholder:text-[#aab3c5] focus:border-[#bcdff5] focus:ring-2 focus:ring-[#dceefa]"
+                className="w-full rounded-full border border-[#dce6f2] bg-[#f2f6fb] py-2.5 pl-9 pr-3 text-sm outline-none ring-[#dceefa]/0 transition placeholder:text-[#9aa8bd] focus:border-[#a8d4f8] focus:bg-white focus:ring-2 focus:ring-[#dceefa]"
               />
+            </div>
+            </div>
+            <div className="flex gap-1 overflow-x-auto pb-0.5">
+              {[
+                { id: "all", label: "All" },
+                { id: "unread", label: "Unread" },
+                { id: "groups", label: "Groups" }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setChatFilter(tab.id as "all" | "unread" | "groups")}
+                  className={clsx(
+                    "rounded-full px-3 py-1.5 text-xs font-semibold transition",
+                    chatFilter === tab.id
+                      ? "bg-[#e6f3ff] text-[#1c79bf] shadow-sm ring-1 ring-[#cfe6f9]"
+                      : "text-[#6f7f95] hover:bg-[#f2f7fd]"
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
           </header>
           {c.search.trim() && c.searchUsers.length > 0 ? (
@@ -395,7 +477,7 @@ function ChatAppInner() {
             </div>
           ) : null}
           <div className="min-h-0 flex-1 overflow-y-auto">
-            {c.chats.length === 0 ? (
+            {visibleChats.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center">
                 <div className="rounded-2xl bg-[#f0f7fd] p-4 text-[#2b8fe6]">
                   <MessageSquare className="h-8 w-8" />
@@ -404,7 +486,7 @@ function ChatAppInner() {
                 <p className="text-xs text-[#7a8499]">Find people above or create a group from the sidebar.</p>
               </div>
             ) : (
-              c.chats.map((chat) => (
+              visibleChats.map((chat) => (
                 <ChatListRow
                   key={chat.id}
                   chat={chat}
@@ -413,6 +495,7 @@ function ChatAppInner() {
                   preview={c.lastPreviewByChat[chat.id]}
                   online={isPeerOnline(chat)}
                   onClick={() => selectChat(String(chat.id))}
+                  onMarkUnread={() => c.markChatUnread(chat.id)}
                   toAssetUrl={c.toAssetUrl}
                 />
               ))
@@ -423,7 +506,7 @@ function ChatAppInner() {
         {/* Conversation */}
         <section
           className={clsx(
-            "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white shadow-sm ring-1 ring-[#e6eaf0]/80 md:rounded-2xl",
+            "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white shadow-[0_14px_38px_-26px_rgba(20,45,78,0.45)] ring-1 ring-[#dde7f2] md:rounded-2xl",
             mobilePane === "list" ? "hidden md:flex" : "flex rounded-none md:rounded-2xl"
           )}
         >
@@ -437,7 +520,7 @@ function ChatAppInner() {
             </div>
           ) : (
             <>
-              <header className="flex items-center gap-3 border-b border-[#e6eaf0] px-3 py-2.5 md:px-4">
+              <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-[#e3ebf5] bg-white/95 px-3 py-2.5 backdrop-blur md:px-4">
                 <button
                   type="button"
                   className="flex h-9 w-9 items-center justify-center rounded-lg text-[#7a8499] hover:bg-[#f0f3f8] md:hidden"
@@ -448,7 +531,7 @@ function ChatAppInner() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setProfileOpen(true)}
+                  onClick={() => setChatInfoOpen(true)}
                   className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-1 py-1 text-left transition hover:bg-[#f8f9fc]"
                 >
                   <Avatar
@@ -467,7 +550,12 @@ function ChatAppInner() {
                   </div>
                 </button>
                 <div className="flex shrink-0 items-center gap-0.5">
-                  <IconGhost label="Search">
+                  <IconGhost
+                    label="Search"
+                    onClick={() => {
+                      setChatSearchOpen(true);
+                    }}
+                  >
                     <Search className="h-5 w-5" />
                   </IconGhost>
                   <IconGhost label="Call">
@@ -476,35 +564,51 @@ function ChatAppInner() {
                   <IconGhost label="Video">
                     <Video className="h-5 w-5" />
                   </IconGhost>
-                  <IconGhost label="More">
-                    <MoreVertical className="h-5 w-5" />
-                  </IconGhost>
                   <button
                     type="button"
                     className={clsx(
-                      "hidden h-10 w-10 items-center justify-center rounded-xl transition lg:flex",
-                      profileOpen ? "bg-[#dceefa] text-[#1c7699]" : "text-[#7a8499] hover:bg-[#f0f3f8]"
+                      "flex h-10 w-10 items-center justify-center rounded-xl transition",
+                      chatInfoOpen ? "bg-[#dceefa] text-[#1c7699]" : "text-[#7a8499] hover:bg-[#f0f3f8]"
                     )}
-                    onClick={() => setProfileOpen((v) => !v)}
-                    aria-label="Toggle profile panel"
+                    onClick={() => setChatInfoOpen((v) => !v)}
+                    aria-label="Toggle chat info"
+                    title="Информация о чате"
                   >
-                    {profileOpen ? <PanelRightOpen className="h-5 w-5" /> : <PanelRightOpen className="h-5 w-5 rotate-180" />}
+                    <Menu className="h-5 w-5" />
                   </button>
                 </div>
               </header>
 
-              {active && (active.type === "GROUP" || active.type === "SUPERGROUP") && c.pinnedByChat[active.id] ? (
+              {active && c.pinnedByChat[active.id] ? (
               <div className="border-b border-[#e6eaf0] bg-[#f8fafc] px-3 py-2 md:px-4">
                 <div className="flex items-start gap-2 rounded-xl bg-white px-3 py-2 shadow-sm ring-1 ring-[#e6eaf0]/80">
                   <Pin className="mt-0.5 h-4 w-4 shrink-0 text-[#2b8fe6]" />
-                  <div className="min-w-0 text-sm">
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 cursor-pointer text-left text-sm"
+                    onClick={() => {
+                      const pinned = active ? c.pinnedByChat[active.id] : null;
+                      if (!pinned) return;
+                      if (active?.type === "SUPERGROUP") {
+                        c.setTopicFilter(pinned.topic_id == null ? "general" : pinned.topic_id);
+                      }
+                      setHighlightMessageId(pinned.id);
+                      window.setTimeout(() => {
+                        document.getElementById(`message-${pinned.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+                        window.setTimeout(
+                          () => setHighlightMessageId((current) => (current === pinned.id ? null : current)),
+                          1400
+                        );
+                      }, 0);
+                    }}
+                  >
                     <p className="text-xs font-semibold uppercase tracking-wide text-[#7a8499]">Pinned</p>
                     <p className="truncate text-[#1c2434]">
                       {c.pinnedByChat[active.id]?.is_deleted
                         ? "Deleted message"
                         : c.pinnedByChat[active.id]?.content || "Attachment"}
                     </p>
-                  </div>
+                  </button>
                   <button
                     type="button"
                     className="ml-auto text-[#7a8499] hover:text-[#1c2434]"
@@ -583,7 +687,7 @@ function ChatAppInner() {
                   </div>
                 ) : null}
 
-                <div className="relative min-h-0 flex-1 overflow-hidden bg-linear-to-b from-[#fafcff] to-[#f5f7fa]">
+                <div className="relative min-h-0 flex-1 overflow-hidden bg-[#f2f5fa]">
                   {c.messagesLoading ? (
                     <div className="space-y-3 p-4">
                       {Array.from({ length: 5 }).map((_, i) => (
@@ -601,8 +705,8 @@ function ChatAppInner() {
                       <p className="mt-1 text-xs text-[#7a8499]">Напишите первое сообщение или выберите другую тему.</p>
                     </div>
                   ) : (
-                    <div className="h-full space-y-1 overflow-y-auto px-3 py-4 md:px-5">
-                      {c.filteredMessages.map((m, idx) => {
+                    <div className="h-full space-y-2 overflow-y-auto px-3 py-4 md:px-5">
+                      {c.filteredMessages.filter((m) => !hiddenMessageIds[m.id]).map((m, idx) => {
                         const mine = m.author_id === me.id;
                         const showDivider =
                           dividerAfterIndex !== null &&
@@ -612,8 +716,17 @@ function ChatAppInner() {
                           ? c.messages.find((x) => x.id === m.reply_to_message_id)
                           : undefined;
 
+                        const prev = idx > 0 ? c.filteredMessages[idx - 1] : null;
+                        const showDate = !prev || dayKey(prev.created_at) !== dayKey(m.created_at);
                         return (
                           <div key={m.id}>
+                            {showDate ? (
+                              <div className="my-3 flex justify-center">
+                                <span className="rounded-full bg-white/90 px-3 py-1 text-[11px] font-semibold text-[#6e8097] shadow-sm ring-1 ring-[#dde6f1]">
+                                  {dayLabel(m.created_at)}
+                                </span>
+                              </div>
+                            ) : null}
                             {showDivider ? (
                               <div className="my-4 flex items-center gap-3">
                                 <div className="h-px flex-1 bg-[#dce4ee]" />
@@ -623,10 +736,12 @@ function ChatAppInner() {
                             ) : null}
                             <div className={clsx("flex", mine ? "justify-end" : "justify-start")}>
                               <div
+                                id={`message-${m.id}`}
                                 role="article"
                                 className={clsx(
-                                  "group relative max-w-[min(560px,calc(100%-2rem))] rounded-2xl px-3.5 py-2 text-left shadow-sm ring-1 transition duration-150 outline-none select-text",
-                                  mine ? "rounded-br-md bg-[#dceefa] text-[#143d5c] ring-[#cfe4f8]" : "rounded-bl-md bg-white text-[#1c2434] ring-[#e6eaf0] hover:bg-[#fcfdff]",
+                                  "group relative max-w-[min(520px,80%)] rounded-2xl px-3.5 py-2.5 text-left shadow-[0_10px_28px_-22px_rgba(0,0,0,0.45)] ring-1 transition duration-150 outline-none select-text",
+                                  mine ? "rounded-br-md bg-[#e2f3ff] text-[#17344d] ring-[#cde6fb]" : "rounded-bl-md bg-white text-[#1c2434] ring-[#e4ebf4] hover:bg-[#fcfdff]",
+                                  highlightMessageId === m.id && "ring-2 ring-[#2b8fe6] shadow-[0_0_0_3px_rgba(43,143,230,0.2)]",
                                   m.forwarded_from_message_id ? "ring-[#fcd67a]/60" : null
                                 )}
                                 onClick={(ev) => {
@@ -639,6 +754,7 @@ function ChatAppInner() {
                                   ev.preventDefault();
                                   setCtx({ x: ev.clientX, y: ev.clientY, message: m });
                                 }}
+                                data-keep-open="true"
                               >
                                 {m.forwarded_from_message_id ? (
                                   <p className="mb-1 border-l-2 border-[#2b8fe6] pl-2 text-[11px] font-medium uppercase tracking-wide text-[#257fc9]">
@@ -654,13 +770,18 @@ function ChatAppInner() {
                                 {m.is_deleted ? (
                                   <p className="text-sm italic text-[#7a8499]">Message deleted</p>
                                 ) : m.content?.trim() ? (
-                                  <p className="text-[15px] leading-relaxed">{m.content}</p>
+                                  <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">{m.content}</p>
                                 ) : null}
                                 {(m.attachments ?? []).map((a) => (
-                                  <MessageAttachmentBlock key={a.id} a={a} toAssetUrl={c.toAssetUrl} />
+                                  <MessageAttachmentBlock
+                                    key={a.id}
+                                    a={a}
+                                    toAssetUrl={c.toAssetUrl}
+                                    onOpenMedia={(url, type) => setMediaViewer({ url, type })}
+                                  />
                                 ))}
                                 <div className="mt-1 flex flex-wrap items-center gap-2">
-                                  <span className="text-[11px] tabular-nums text-[#7a8499]">
+                                  <span className="text-[10px] tabular-nums text-[#7a8499]">
                                     {formatChatTime(m.created_at)}
                                   </span>
                                   {mine ? (
@@ -674,11 +795,12 @@ function ChatAppInner() {
                                       e.stopPropagation();
                                       setCtx({ x: e.clientX, y: e.clientY, message: m });
                                     }}
+                                    data-keep-open="true"
                                   >
                                     <MoreVertical className="h-4 w-4" />
                                   </button>
                                 </div>
-                                <ReactionStrip id={m.id} reactions={c.reactions[m.id]} onAdd={(emoji) => c.toggleReaction(String(m.id), emoji)} />
+                                <ReactionStrip reactions={c.reactions[m.id]} onAdd={(emoji) => c.toggleReaction(String(m.id), emoji)} />
                                 {emojiPickerFor === m.id ? (
                                   <div
                                     className="absolute right-0 top-full z-20 mt-1 flex gap-1 rounded-xl border border-[#e6eaf0] bg-white p-1.5 shadow-lg"
@@ -745,11 +867,11 @@ function ChatAppInner() {
                 </div>
               )}
 
-              <form onSubmit={(e) => void c.sendMessage(e)} className="border-t border-[#e6eaf0] bg-white p-2 md:p-3">
-                <div className="flex items-end gap-1 md:gap-2">
+              <form onSubmit={(e) => void c.sendMessage(e)} className="sticky bottom-0 border-t border-[#e6eaf0] bg-white/95 p-2 backdrop-blur md:p-3">
+                <div className="flex items-end gap-1.5 rounded-2xl bg-white px-1 md:gap-2">
                   <label
                     className={clsx(
-                      "flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl text-[#7a8499] transition hover:bg-[#f0f3f8] hover:text-[#2b8fe6]",
+                        "flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#7a8499] transition hover:bg-[#edf4fc] hover:text-[#2b8fe6]",
                       voice.isRecording && "pointer-events-none opacity-40"
                     )}
                   >
@@ -761,14 +883,40 @@ function ChatAppInner() {
                       onChange={(e) => e.target.files?.[0] && void c.uploadAttachment(e.target.files[0])}
                     />
                   </label>
-                  <button
-                    type="button"
-                    disabled={voice.isRecording}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#7a8499] transition hover:bg-[#f0f3f8] hover:text-[#2b8fe6] disabled:opacity-40"
-                    aria-label="Emoji"
-                  >
-                    <Smile className="h-5 w-5" />
-                  </button>
+                  <div className="relative" onClick={(e) => e.stopPropagation()} data-keep-open="true">
+                    <button
+                      type="button"
+                      disabled={voice.isRecording}
+                      className={clsx(
+                        "flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition disabled:opacity-40",
+                        composerEmojiOpen
+                          ? "bg-[#dceefa] text-[#1c7699]"
+                          : "text-[#7a8499] hover:bg-[#f0f3f8] hover:text-[#2b8fe6]"
+                      )}
+                      aria-label="Emoji"
+                      onClick={() => setComposerEmojiOpen((v) => !v)}
+                    >
+                      <Smile className="h-5 w-5" />
+                    </button>
+                    {composerEmojiOpen ? (
+                      <div className="absolute bottom-full left-0 z-30 mb-2 w-[260px] rounded-2xl border border-[#e6eaf0] bg-white p-2 shadow-[0_12px_40px_-12px_rgba(28,36,52,0.35)]" data-keep-open="true">
+                        <div className="grid grid-cols-8 gap-1">
+                          {EMOJI_PALETTE.map((em) => (
+                            <button
+                              key={em}
+                              type="button"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-lg transition hover:bg-[#f0f7fd]"
+                              onClick={() => {
+                                insertEmojiIntoComposer(em);
+                              }}
+                            >
+                              {em}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
                   {voice.isRecording ? (
                     <>
                       <div className="flex min-h-[44px] flex-1 items-center gap-2 rounded-2xl border border-red-200/80 bg-red-50/90 px-4 py-2.5 ring-1 ring-red-100">
@@ -811,18 +959,25 @@ function ChatAppInner() {
                     </>
                   ) : (
                     <>
-                      <input
+                      <textarea
                         value={c.editingId !== null ? c.editDraft : c.newMessage}
                         onChange={(e) =>
                           c.editingId !== null ? c.setEditDraft(e.target.value) : void c.onTyping(e.target.value)
                         }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.shiftKey) {
+                            e.preventDefault();
+                            void c.sendMessage();
+                          }
+                        }}
                         placeholder="Write a message…"
-                        className="max-h-32 min-h-[44px] flex-1 rounded-2xl border border-[#e6eaf0] bg-[#f8fafc] px-4 py-2.5 text-[15px] outline-none ring-0 transition focus:border-[#bcdff5] focus:bg-white focus:ring-2 focus:ring-[#dceefa]"
+                        rows={1}
+                        className="max-h-32 min-h-[44px] flex-1 resize-none overflow-y-auto rounded-3xl border border-[#dde7f3] bg-[#f5f8fc] px-4 py-2.5 text-[15px] leading-6 outline-none ring-0 transition focus:border-[#abd8fb] focus:bg-white focus:ring-2 focus:ring-[#dceefa]"
                       />
                       <button
                         type="button"
                         disabled={!c.activeChatId || c.editingId !== null}
-                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#7a8499] transition hover:bg-[#f0f3f8] hover:text-[#2b8fe6] disabled:cursor-not-allowed disabled:opacity-35"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#7a8499] transition hover:bg-[#edf4fc] hover:text-[#2b8fe6] disabled:cursor-not-allowed disabled:opacity-35"
                         aria-label="Голосовое сообщение"
                         onClick={() => {
                           void voice.start();
@@ -832,7 +987,7 @@ function ChatAppInner() {
                       </button>
                       <button
                         type="submit"
-                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#2b8fe6] text-white shadow-[0_4px_14px_-4px_rgba(43,143,230,0.65)] transition hover:bg-[#2180d9] active:scale-[0.98]"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#2b8fe6] text-white shadow-[0_8px_20px_-8px_rgba(43,143,230,0.8)] transition hover:bg-[#2180d9] active:scale-[0.98]"
                         aria-label="Send"
                       >
                         <Send className="h-5 w-5" />
@@ -846,46 +1001,17 @@ function ChatAppInner() {
           )}
         </section>
 
-        {/* Profile / details drawer */}
-        <aside
-          className={clsx(
-            "flex w-full shrink-0 flex-col overflow-hidden border-l border-[#e6eaf0] bg-white shadow-sm transition-[width,transform] duration-200 ease-out max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:max-w-[360px] max-lg:border-l lg:w-[320px]",
-            profileOpen ? "translate-x-0 max-lg:flex" : "max-lg:pointer-events-none max-lg:translate-x-full max-lg:hidden lg:flex lg:w-0 lg:opacity-0"
-          )}
-        >
-          <div className={clsx("flex min-h-0 w-[min(360px,100vw)] shrink-0 flex-col lg:w-[320px]", !profileOpen && "lg:hidden")}>
-            <div className="flex items-center justify-between border-b border-[#e6eaf0] px-4 py-3">
-              <p className="text-sm font-semibold text-[#1c2434]">Детали</p>
-              <button
-                type="button"
-                className="rounded-lg p-1.5 text-[#7a8499] hover:bg-[#f0f3f8] lg:hidden"
-                onClick={() => setProfileOpen(false)}
-              >
-                <X className="h-5 w-5" />
-              </button>
-              <button
-                type="button"
-                className="hidden rounded-lg p-1.5 text-[#7a8499] hover:bg-[#f0f3f8] lg:block"
-                onClick={() => setProfileOpen(false)}
-              >
-                <PanelRightClose className="h-5 w-5" />
-              </button>
+      {chatInfoOpen ? (
+        <Modal onClose={() => setChatInfoOpen(false)} title="Детали чата">
+          <div className="max-h-[70vh] overflow-y-auto">
+            <div className="flex flex-col items-center text-center">
+              <Avatar url={detailsAvatarUrl} name={detailsName} size="lg" />
+              <p className="mt-3 text-lg font-semibold text-[#1c2434]">{detailsName}</p>
+              {detailsUsername ? <p className="text-sm text-[#7a8499]">{detailsUsername}</p> : null}
+              {detailsDescription ? <p className="mt-2 text-xs text-[#7a8499]">{detailsDescription}</p> : null}
+              {!active ? <p className="mt-2 text-xs text-[#7a8499]">{userStatusLine(me)}</p> : null}
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5">
-              <div className="flex flex-col items-center text-center">
-                <Avatar url={c.toAssetUrl(me.avatar_url)} name={me.display_name} size="lg" />
-                <p className="mt-3 text-lg font-semibold text-[#1c2434]">{me.display_name}</p>
-                <p className="text-sm text-[#7a8499]">@{me.username}</p>
-                {me.bio ? <p className="mt-3 text-sm leading-relaxed text-[#526072]">{me.bio}</p> : null}
-                <p className="mt-2 text-xs text-[#7a8499]">{userStatusLine(me)}</p>
-                <Link
-                  href="/profile"
-                  className="mt-5 w-full rounded-xl bg-[#2b8fe6] py-2.5 text-center text-sm font-semibold text-white shadow-sm transition hover:bg-[#2180d9]"
-                >
-                  Редактировать профиль
-                </Link>
-              </div>
-              <div className="mt-8 space-y-5">
+            <div className="mt-8 space-y-5">
                 <div>
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#7a8499]">Активный чат</p>
                   <div className="rounded-xl bg-[#f8fafc] p-3 text-left ring-1 ring-[#e6eaf0]">
@@ -912,13 +1038,18 @@ function ChatAppInner() {
                   {mediaInChat.length ? (
                     <div className="grid grid-cols-3 gap-1.5">
                       {mediaInChat.map((item, i) => (
-                        <div key={i} className="aspect-square overflow-hidden rounded-lg bg-[#eef1f6]">
+                        <button
+                          key={i}
+                          type="button"
+                          className="aspect-square overflow-hidden rounded-lg bg-[#eef1f6]"
+                          onClick={() => setMediaViewer({ url: item.url, type: item.type as "IMAGE" | "VIDEO" })}
+                        >
                           {item.type === "IMAGE" ? (
                             <img src={item.url} alt="" className="h-full w-full object-cover" />
                           ) : (
-                            <video src={item.url} className="h-full w-full object-cover" muted />
+                            <video src={item.url} className="h-full w-full object-contain" muted />
                           )}
-                        </div>
+                        </button>
                       ))}
                     </div>
                   ) : (
@@ -959,26 +1090,6 @@ function ChatAppInner() {
                     <p className="text-sm text-[#aab3c5]">Ссылок в сообщениях нет.</p>
                   )}
                 </div>
-                <div>
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#7a8499]">Уведомления</p>
-                  <div className="space-y-1.5">
-                    {c.notifications.slice(0, 6).map((n) => (
-                      <button
-                        key={n.id}
-                        type="button"
-                        onClick={() => void c.markNotificationRead(n.id)}
-                        className={clsx(
-                          "w-full rounded-xl border border-[#e6eaf0] px-3 py-2 text-left text-sm transition hover:border-[#bcdff5] hover:bg-[#f8fbff]",
-                          n.is_read && "opacity-60"
-                        )}
-                      >
-                        <p className="font-medium text-[#1c2434]">{n.title}</p>
-                        <p className="line-clamp-2 text-xs text-[#7a8499]">{n.content}</p>
-                      </button>
-                    ))}
-                    {c.notifications.length === 0 ? <p className="text-sm text-[#aab3c5]">Пусто</p> : null}
-                  </div>
-                </div>
                 {active && (active.type === "GROUP" || active.type === "SUPERGROUP") ? (
                   <div>
                     <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#7a8499]">Members</p>
@@ -986,7 +1097,7 @@ function ChatAppInner() {
                       {c.groupInfoMembers.map((m) => (
                         <div key={m.user_id} className="rounded-xl border border-[#e6eaf0] px-3 py-2">
                           <div className="flex items-center gap-2">
-                            <Avatar url={c.toAssetUrl(m.user.avatar_url)} name={m.user.display_name} size="sm" />
+                            <Avatar url={c.toAssetUrl(m.user.avatar_url)} name={m.user.display_name} size="sm" online />
                             <div className="min-w-0 flex-1">
                               <p className="truncate text-sm font-medium">{m.user.display_name}</p>
                               <p className="truncate text-xs text-[#7a8499]">@{m.user.username}</p>
@@ -1027,10 +1138,10 @@ function ChatAppInner() {
                     </div>
                   </div>
                 ) : null}
-              </div>
             </div>
           </div>
-        </aside>
+        </Modal>
+      ) : null}
       </div>
 
       {ctx ? (
@@ -1051,7 +1162,13 @@ function ChatAppInner() {
             c.setReplyTo(null);
             setCtx(null);
           }}
-          onDelete={() => {
+          onDeleteForMe={() => {
+            setHiddenMessageIds((prev) => ({ ...prev, [ctx.message.id]: true }));
+            setCtx(null);
+          }}
+          onDeleteForEveryone={() => {
+            const confirmed = window.confirm("Удалить сообщение у всех участников чата?");
+            if (!confirmed) return;
             void c.deleteMessage(ctx.message.id);
             setCtx(null);
           }}
@@ -1063,6 +1180,13 @@ function ChatAppInner() {
             void c.pinMessage(ctx.message.id);
             setCtx(null);
           }}
+        />
+      ) : null}
+
+      {mediaViewer ? (
+        <MediaViewerModal
+          media={mediaViewer}
+          onClose={() => setMediaViewer(null)}
         />
       ) : null}
 
@@ -1204,12 +1328,6 @@ function ChatAppInner() {
         </Modal>
       ) : null}
 
-      {savedOpen ? (
-        <Modal onClose={() => setSavedOpen(false)} title="Сохранённые сообщения">
-          <p className="text-sm text-[#7a8499]">Здесь появится список избранного, когда бэкенд добавит сохранённые сообщения.</p>
-        </Modal>
-      ) : null}
-
       {contactsOpen ? (
         <Modal onClose={() => setContactsOpen(false)} title="Контакты">
           <input
@@ -1240,14 +1358,44 @@ function ChatAppInner() {
         </Modal>
       ) : null}
 
-      {/* Mobile overlay */}
-      {profileOpen ? (
-        <button
-          type="button"
-          className="fixed inset-0 z-30 bg-[#1c2434]/30 backdrop-blur-[2px] lg:hidden"
-          aria-label="Close panel"
-          onClick={() => setProfileOpen(false)}
-        />
+      {chatSearchOpen ? (
+        <Modal
+          onClose={() => {
+            setChatSearchOpen(false);
+            setChatSearchQuery("");
+          }}
+          title="Поиск по сообщениям"
+        >
+          <input
+            value={chatSearchQuery}
+            onChange={(e) => setChatSearchQuery(e.target.value)}
+            placeholder="Введите слово или фразу"
+            className="w-full rounded-xl border border-[#e6eaf0] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#dceefa]"
+          />
+          <div className="mt-2 max-h-72 space-y-1 overflow-auto">
+            {chatSearchQuery.trim() && chatSearchMatches.length === 0 ? (
+              <p className="px-2 py-1 text-sm text-[#7a8499]">Совпадения не найдены.</p>
+            ) : null}
+            {chatSearchMatches.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className="w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-[#f0f7fd]"
+                onClick={() => {
+                  setHighlightMessageId(m.id);
+                  setChatSearchOpen(false);
+                  window.setTimeout(() => {
+                    document.getElementById(`message-${m.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    window.setTimeout(() => setHighlightMessageId((current) => (current === m.id ? null : current)), 1400);
+                  }, 0);
+                }}
+              >
+                <p className="line-clamp-2 text-[#1c2434]">{m.content}</p>
+                <p className="mt-1 text-[11px] text-[#7a8499]">{formatChatTime(m.created_at)}</p>
+              </button>
+            ))}
+          </div>
+        </Modal>
       ) : null}
     </div>
   );
@@ -1273,19 +1421,20 @@ function NavItem({
   label: string;
   href: string;
   muted?: boolean;
-  onClick?: (e: MouseEvent<HTMLAnchorElement>) => void;
+  onClick?: (e: ReactMouseEvent<HTMLAnchorElement>) => void;
 }) {
   return (
     <Link
       href={href}
       onClick={onClick}
       className={clsx(
-        "flex items-center gap-3 rounded-xl px-2 py-2.5 text-sm font-medium transition",
-        muted ? "text-[#aab3c5]" : "text-[#4a5568] hover:bg-[#f0f7fd] hover:text-[#1c7699]"
+        "group flex items-center justify-center rounded-xl px-2 py-2.5 text-sm font-medium transition",
+        muted ? "text-[#aab3c5]" : "text-[#55657a] hover:bg-[#eaf3fc] hover:text-[#1c7699]"
       )}
+      title={label}
     >
-      <Icon className="h-5 w-5 shrink-0 opacity-90" />
-      <span className="hidden md:inline">{label}</span>
+      <Icon className="h-5 w-5 shrink-0 opacity-90 transition group-hover:scale-105" />
+      <span className="hidden">{label}</span>
     </Link>
   );
 }
@@ -1306,12 +1455,13 @@ function NavItemButton({
       type="button"
       onClick={onClick}
       className={clsx(
-        "flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left text-sm font-medium text-[#4a5568] transition hover:bg-[#f0f7fd] hover:text-[#1c7699]",
+        "group flex w-full items-center justify-center rounded-xl px-2 py-2.5 text-left text-sm font-medium text-[#55657a] transition hover:bg-[#eaf3fc] hover:text-[#1c7699]",
         className
       )}
+      title={label}
     >
-      <Icon className="h-5 w-5 shrink-0 opacity-90" />
-      <span className="hidden md:inline">{label}</span>
+      <Icon className="h-5 w-5 shrink-0 opacity-90 transition group-hover:scale-105" />
+      <span className="hidden">{label}</span>
     </button>
   );
 }
@@ -1323,6 +1473,7 @@ function ChatListRow({
   preview,
   online,
   onClick,
+  onMarkUnread,
   toAssetUrl
 }: {
   chat: Chat;
@@ -1331,49 +1482,68 @@ function ChatListRow({
   preview?: { text: string; time: string };
   online?: boolean;
   onClick: () => void;
+  onMarkUnread: () => void;
   toAssetUrl: (p?: string | null) => string;
 }) {
   const title = chatPartnerName(chat);
   const subtitle =
     chat.type === "PRIVATE" && chat.peer_user ? `@${chat.peer_user.username}` : (chat.title ? "" : `#${chat.id}`);
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={clsx(
-        "flex w-full items-center gap-3 px-3 py-2.5 text-left transition duration-150 md:px-4",
-        active ? "bg-[#e8f4fc] shadow-[inset_3px_0_0_0_#2b8fe6]" : "hover:bg-[#f5f7fa]"
-      )}
-    >
-      <Avatar url={toAssetUrl(chatPartnerAvatar(chat))} name={title} online={online} size="md" />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <p className={clsx("truncate font-semibold", active ? "text-[#135c8a]" : "text-[#1c2434]")}>{title}</p>
-          {preview?.time ? <span className="shrink-0 text-[11px] tabular-nums text-[#aab3c5]">{preview.time}</span> : null}
-        </div>
-        <div className="mt-0.5 flex items-center justify-between gap-2">
-          <p className="truncate text-[13px] text-[#7a8499]">
-            {subtitle ? <span className="text-[#aab3c5]">{subtitle} · </span> : null}
-            {preview?.text ?? "Нет сообщений"}
-          </p>
-          {unread > 0 ? (
-            <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#2b8fe6] px-1.5 text-[10px] font-bold text-white shadow-sm">
-              {unread > 99 ? "99+" : unread}
-            </span>
-          ) : null}
-        </div>
+    <div className="group mx-2 my-1 md:mx-3">
+      <div
+        className={clsx(
+          "flex w-auto items-center gap-3 rounded-2xl px-1.5 py-1.5 text-left transition duration-150",
+          active
+            ? "bg-[#e7f3ff] shadow-[inset_2px_0_0_0_#2b8fe6,0_8px_20px_-16px_rgba(43,143,230,0.8)]"
+            : "hover:bg-[#f4f8fd]"
+        )}
+      >
+        <button type="button" onClick={onClick} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-1 text-left">
+          <Avatar url={toAssetUrl(chatPartnerAvatar(chat))} name={title} online={online} size="lg" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-2">
+              <p className={clsx("truncate text-[15px] font-semibold", active ? "text-[#135c8a]" : "text-[#1c2434]")}>{title}</p>
+              {preview?.time ? <span className="shrink-0 pt-0.5 text-[10px] tabular-nums text-[#aab3c5]">{preview.time}</span> : null}
+            </div>
+            <div className="mt-0.5 flex items-center justify-between gap-2">
+              <p className="truncate text-[12px] text-[#7a8499]">
+                {subtitle ? <span className="text-[#aab3c5]">{subtitle} · </span> : null}
+                {preview?.text ?? "Нет сообщений"}
+              </p>
+              {unread > 0 ? <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#2b8fe6]" title="Новые сообщения" /> : null}
+            </div>
+          </div>
+        </button>
+        {unread === 0 ? (
+          <button
+            type="button"
+            onClick={onMarkUnread}
+            className="mr-1 shrink-0 rounded-lg px-2 py-1 text-[10px] font-semibold text-[#5d6f87] opacity-0 ring-1 ring-[#d8e3f0] transition hover:bg-white group-hover:opacity-100"
+          >
+            Непрочит.
+          </button>
+        ) : null}
       </div>
-    </button>
+    </div>
   );
 }
 
-function IconGhost({ children, label }: { children: React.ReactNode; label: string }) {
+function IconGhost({
+  children,
+  label,
+  onClick
+}: {
+  children: React.ReactNode;
+  label: string;
+  onClick?: () => void;
+}) {
   return (
     <button
       type="button"
       title={label}
       aria-label={label}
-      className="hidden h-10 w-10 items-center justify-center rounded-xl text-[#7a8499] transition hover:bg-[#f0f3f8] sm:flex"
+      onClick={onClick}
+      className="hidden h-9 w-9 items-center justify-center rounded-lg text-[#7a8499] transition hover:bg-[#edf4fc] sm:flex"
     >
       {children}
     </button>
@@ -1404,11 +1574,9 @@ function ReadTicks({ messageId, receipts }: { messageId: number; receipts: ReadR
 }
 
 function ReactionStrip({
-  id,
   reactions,
   onAdd
 }: {
-  id: number;
   reactions?: Record<string, number>;
   onAdd: (e: string) => void;
 }) {
@@ -1432,6 +1600,38 @@ function ReactionStrip({
   );
 }
 
+function MediaViewerModal({
+  media,
+  onClose
+}: {
+  media: { url: string; type: "IMAGE" | "VIDEO" };
+  onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4" data-keep-open="true">
+      <button
+        type="button"
+        className="absolute right-4 top-4 rounded-full bg-white/20 p-2 text-white transition hover:bg-white/30"
+        aria-label="Close media"
+        onClick={onClose}
+      >
+        <X className="h-5 w-5" />
+      </button>
+      {media.type === "IMAGE" ? (
+        <img src={media.url} alt="" className="max-h-[92vh] max-w-[96vw] object-contain" />
+      ) : (
+        <video
+          src={media.url}
+          controls
+          autoPlay
+          playsInline
+          className="max-h-[92vh] max-w-[96vw] bg-black object-contain"
+        />
+      )}
+    </div>
+  );
+}
+
 function ContextMenu({
   x,
   y,
@@ -1439,7 +1639,8 @@ function ContextMenu({
   onClose,
   onReply,
   onEdit,
-  onDelete,
+  onDeleteForMe,
+  onDeleteForEveryone,
   onForward,
   onPin
 }: {
@@ -1449,7 +1650,8 @@ function ContextMenu({
   onClose: () => void;
   onReply: () => void;
   onEdit: () => void;
-  onDelete: () => void;
+  onDeleteForMe: () => void;
+  onDeleteForEveryone: () => void;
   onForward: () => void;
   onPin: () => void;
 }) {
@@ -1466,15 +1668,19 @@ function ContextMenu({
       className="fixed z-50 min-w-[180px] overflow-hidden rounded-xl border border-[#e6eaf0] bg-white py-1 text-sm shadow-[0_12px_40px_-12px_rgba(28,36,52,0.35)]"
       style={{ left: Math.min(x, typeof window !== "undefined" ? window.innerWidth - 200 : x), top: Math.min(y, typeof window !== "undefined" ? window.innerHeight - 220 : y) }}
       onClick={(e) => e.stopPropagation()}
+      data-keep-open="true"
     >
-      <MenuBtn onClick={onReply}>Reply</MenuBtn>
-      <MenuBtn onClick={onForward}>Forward</MenuBtn>
-      <MenuBtn onClick={onPin}>Pin in chat</MenuBtn>
+      <MenuBtn onClick={onReply}>Ответить</MenuBtn>
+      <MenuBtn onClick={onForward}>Переслать</MenuBtn>
+      <MenuBtn onClick={onPin}>Закрепить в чате</MenuBtn>
       {mine ? (
         <>
-          <MenuBtn onClick={onEdit}>Edit</MenuBtn>
-          <MenuBtn onClick={onDelete} danger>
-            Delete
+          <MenuBtn onClick={onEdit}>Изменить</MenuBtn>
+          <MenuBtn onClick={onDeleteForMe} danger>
+            Удалить у меня
+          </MenuBtn>
+          <MenuBtn onClick={onDeleteForEveryone} danger>
+            Удалить у всех
           </MenuBtn>
         </>
       ) : null}

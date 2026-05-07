@@ -105,3 +105,24 @@ async def upload_avatar(
     db.commit()
     db.refresh(current_user)
     return current_user
+
+
+@router.delete("/me/avatar", response_model=UserPublic)
+def delete_avatar(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    avatar_path = current_user.avatar_url or ""
+    if avatar_path.startswith("/static/uploads/"):
+        filename = os.path.basename(avatar_path)
+        file_path = os.path.join(settings.upload_dir, filename)
+        if os.path.isfile(file_path):
+            try:
+                os.remove(file_path)
+            except OSError:
+                pass
+    current_user.avatar_url = None
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
+    return current_user

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createSocket } from "@/lib/socket";
 import { api, getToken, toAssetUrl } from "@/lib/api";
 import { formatChatListPreviewTime } from "@/lib/datetime";
@@ -164,8 +164,12 @@ export function useChatController() {
   }, [activeChatId, activeChat]);
 
   useEffect(() => {
-    if (!activeChatId || !(activeChat?.type === "GROUP" || activeChat?.type === "SUPERGROUP")) return;
-    api<ChatMemberInfo[]>(`/chats/${activeChatId}/members`).then(setGroupInfoMembers).catch(() => setGroupInfoMembers([]));
+    if (!activeChatId) return;
+    if (activeChat?.type === "GROUP" || activeChat?.type === "SUPERGROUP") {
+      api<ChatMemberInfo[]>(`/chats/${activeChatId}/members`).then(setGroupInfoMembers).catch(() => setGroupInfoMembers([]));
+    } else {
+      setGroupInfoMembers([]);
+    }
     api<Message | null>(`/chats/${activeChatId}/pinned`)
       .then((msg) => setPinnedByChat((prev) => ({ ...prev, [Number(activeChatId)]: msg })))
       .catch(() => null);
@@ -214,13 +218,17 @@ export function useChatController() {
       });
     });
     socket.on("user:typing", (payload: unknown) => {
-      const data = payload as { user_id?: number; chat_id?: number };
+      const data = payload as { user_id?: number; chat_id?: number; is_typing?: boolean };
       if (!data.user_id || !data.chat_id) return;
       if (String(data.chat_id) !== activeChatId) return;
-      setTypingUsers((prev) => ({ ...prev, [data.user_id!]: true }));
-      window.setTimeout(() => {
-        setTypingUsers((prev) => ({ ...prev, [data.user_id!]: false }));
-      }, 1200);
+      if (data.user_id === me?.id) return;
+      const typingNow = Boolean(data.is_typing);
+      setTypingUsers((prev) => ({ ...prev, [data.user_id!]: typingNow }));
+      if (typingNow) {
+        window.setTimeout(() => {
+          setTypingUsers((prev) => ({ ...prev, [data.user_id!]: false }));
+        }, 1200);
+      }
     });
     socket.on("notification:new", () => {
       api<NotificationItem[]>("/notifications").then(setNotifications).catch(() => null);
@@ -240,7 +248,7 @@ export function useChatController() {
     return () => {
       socket.disconnect();
     };
-  }, [activeChatId, bumpTopicUnread, topicFilter]);
+  }, [activeChatId, bumpTopicUnread, topicFilter, me?.id]);
 
   useEffect(() => {
     if (!activeChatId || !messages.length || !me) return;
@@ -251,8 +259,8 @@ export function useChatController() {
       void api(`/messages/${lastFromOther.id}/read`, { method: "POST" }).catch(() => null);
   }, [activeChatId, messages, me]);
 
-  async function sendMessage(e: FormEvent) {
-    e.preventDefault();
+  async function sendMessage(e?: { preventDefault: () => void }) {
+    e?.preventDefault();
     if (!activeChatId) return;
     if (editingId !== null) {
       const text = editDraft.trim();
@@ -373,6 +381,15 @@ export function useChatController() {
   async function markNotificationRead(id: number) {
     await api(`/notifications/${id}/read`, { method: "PATCH" });
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+  }
+
+  async function markAllNotificationsRead() {
+    await api("/notifications/read-all", { method: "PATCH" });
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+  }
+
+  function markChatUnread(chatId: number) {
+    setUnreadByChat((prev) => ({ ...prev, [chatId]: Math.max(prev[chatId] ?? 0, 1) }));
   }
 
   async function deleteMessage(id: number) {
@@ -534,6 +551,8 @@ export function useChatController() {
     toggleGroupMember,
     resetGroupDraft,
     markNotificationRead,
+    markAllNotificationsRead,
+    markChatUnread,
     deleteMessage,
     forwardMessage,
     toggleReaction,
