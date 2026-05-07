@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Realtime Messenger (Final Project)
 
 A full-stack Telegram/Discord-inspired messenger built with:
@@ -119,3 +120,6 @@ Frontend runs on `http://localhost:3000`.
 - File uploads are served from `backend/app/static/uploads` (URL prefix `/static/uploads/...`).
 - For production, move uploads to object storage (S3/GCS) and use signed URLs.
 - This codebase is intentionally modular and ready for extracting routes/services into separate modules as it scales.
+=======
+# web-final-project
+>>>>>>> 5332c70ec8897115148d43fb12064de2dc967c9d
