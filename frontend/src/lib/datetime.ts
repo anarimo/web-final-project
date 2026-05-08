@@ -56,7 +56,7 @@ export function isSameCalendarDayInZone(a: Date, b: Date, timeZone: string): boo
 
 const timeOpts: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hour12: false };
 
-export function formatChatTime(iso: string, locale = "ru-RU"): string {
+export function formatChatTime(iso: string, locale = "en-US"): string {
   const d = parseServerDateTime(iso);
   if (Number.isNaN(d.getTime())) return "";
   const tz = getChatDisplayTimeZone();
@@ -64,7 +64,7 @@ export function formatChatTime(iso: string, locale = "ru-RU"): string {
 }
 
 /** Time if same calendar day as "now" in display zone, otherwise short date. */
-export function formatChatListPreviewTime(iso: string, locale = "ru-RU"): string {
+export function formatChatListPreviewTime(iso: string, locale = "en-US"): string {
   const d = parseServerDateTime(iso);
   if (Number.isNaN(d.getTime())) return "";
   const tz = getChatDisplayTimeZone();
@@ -75,7 +75,7 @@ export function formatChatListPreviewTime(iso: string, locale = "ru-RU"): string
   return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone: tz }).format(d);
 }
 
-export function formatLastSeen(iso: string, locale = "ru-RU"): string {
+export function formatLastSeen(iso: string, locale = "en-US"): string {
   const d = parseServerDateTime(iso);
   if (Number.isNaN(d.getTime())) return "";
   const tz = getChatDisplayTimeZone();

@@ -23,7 +23,6 @@ import {
   Smile,
   Users,
   UserCircle2,
-  Video,
   X
 } from "lucide-react";
 import type { ReadReceiptMap, TopicFilter } from "./useChatController";
@@ -33,6 +32,7 @@ import type { Attachment, Chat, Message } from "@/lib/types";
 import { formatChatTime } from "@/lib/datetime";
 import { chatPartnerAvatar, chatPartnerName, isPeerOnline, peerStatusLine, userStatusLine } from "@/lib/chatDisplay";
 import { getAttachmentVisualKind } from "./attachmentKind";
+import { useLanguage } from "@/lib/language";
 
 const EMOJI_PALETTE = [
   "😀", "😁", "😂", "🤣", "😊", "😍", "😘", "😎",
@@ -102,7 +102,7 @@ function MessageAttachmentBlock({
     );
   }
   if (kind === "audio") {
-    const caption = a.file_name.startsWith("voice-") ? "Голосовое сообщение" : a.file_name;
+    const caption = a.file_name.startsWith("voice-") ? "Voice message" : a.file_name;
     return (
       <div className="mt-2 rounded-xl bg-black/[0.04] px-2 py-2 ring-1 ring-black/[0.06]">
         <p className="mb-2 truncate px-1 text-xs text-[#526072]">{caption}</p>
@@ -136,12 +136,12 @@ function Avatar({
   const dims = size === "sm" ? "h-9 w-9 text-xs" : size === "lg" ? "h-16 w-16 text-xl" : "h-11 w-11 text-sm";
   const initial = name.slice(0, 2).toUpperCase();
   return (
-    <div className={clsx("relative shrink-0 rounded-full bg-[#dceefa] font-semibold text-[#257fc9]", dims, "flex items-center justify-center overflow-hidden shadow-sm ring-1 ring-black/[0.04]")}>
-      {url ? <img src={url} alt="" className="h-full w-full object-cover" /> : initial}
+    <div className={clsx("relative shrink-0 rounded-full bg-[#dceefa] font-semibold text-[#257fc9]", dims, "flex items-center justify-center overflow-visible shadow-sm ring-1 ring-black/[0.04]")}>
+      {url ? <img src={url} alt="" className="h-full w-full rounded-full object-cover" /> : initial}
       {online != null ? (
         <span
           className={clsx(
-            "absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white",
+            "absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white",
             online ? "bg-emerald-500" : "bg-zinc-300"
           )}
         />
@@ -169,6 +169,7 @@ function dayLabel(value: string) {
 }
 
 function ChatAppInner() {
+  const { locale, tr } = useLanguage();
   const c = useChatController();
   const voice = useVoiceRecorder();
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -336,7 +337,7 @@ function ChatAppInner() {
     active?.type === "PRIVATE"
       ? active.peer_user
         ? `@${active.peer_user.username} · ${peerStatusLine(active.peer_user)}`
-        : "Личный чат · обновите страницу, если контакт не подгрузился"
+        : tr("Private chat · refresh if contact failed to load", "Личный чат · обновите страницу, если контакт не подгрузился")
       : groupOrSuperSubtitle;
 
   return (
@@ -541,7 +542,7 @@ function ChatAppInner() {
                   />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-[#1c2434]">
-                      {active ? chatPartnerName(active) : "Чат"}
+                      {active ? chatPartnerName(active) : tr("Chat", "Чат")}
                     </p>
                     <p className="truncate text-xs text-[#7a8499]">
                       {headerStatusLine}
@@ -558,12 +559,6 @@ function ChatAppInner() {
                   >
                     <Search className="h-5 w-5" />
                   </IconGhost>
-                  <IconGhost label="Call">
-                    <Phone className="h-5 w-5" />
-                  </IconGhost>
-                  <IconGhost label="Video">
-                    <Video className="h-5 w-5" />
-                  </IconGhost>
                   <button
                     type="button"
                     className={clsx(
@@ -572,7 +567,7 @@ function ChatAppInner() {
                     )}
                     onClick={() => setChatInfoOpen((v) => !v)}
                     aria-label="Toggle chat info"
-                    title="Информация о чате"
+                    title={tr("Chat info", "Информация о чате")}
                   >
                     <Menu className="h-5 w-5" />
                   </button>
@@ -677,12 +672,12 @@ function ChatAppInner() {
                       })}
                       {active.type === "SUPERGROUP" && c.supergroupTopics.length === 0 ? (
                         <p className="px-2 pt-2 text-[11px] leading-relaxed text-[#aab3c5]">
-                          Создавайте темы через API супергруппы или используйте «General» для основной ленты.
+                          {"Create topics using the supergroup API or use \"General\" for the main thread."}
                         </p>
                       ) : null}
                     </div>
                     <div className="border-t border-[#e6eaf0] p-3 text-[11px] text-[#7a8499]">
-                      Roles: Admin / moderator / member — см. информацию участников после расширения API.
+                      Roles: Admin / moderator / member - more member info appears after API expansion.
                     </div>
                   </div>
                 ) : null}
@@ -701,8 +696,8 @@ function ChatAppInner() {
                       <div className="mb-3 rounded-full bg-white p-5 shadow-[0_8px_30px_-12px_rgba(43,143,230,0.35)] ring-1 ring-[#e6eaf0]">
                         <MessageSquare className="h-8 w-8 text-[#bcdff5]" />
                       </div>
-                      <p className="text-sm font-medium text-[#1c2434]">Здесь появятся сообщения</p>
-                      <p className="mt-1 text-xs text-[#7a8499]">Напишите первое сообщение или выберите другую тему.</p>
+                      <p className="text-sm font-medium text-[#1c2434]">{tr("Messages will appear here", "Здесь появятся сообщения")}</p>
+                      <p className="mt-1 text-xs text-[#7a8499]">{tr("Write the first message or choose another topic.", "Напишите первое сообщение или выберите другую тему.")}</p>
                     </div>
                   ) : (
                     <div className="h-full space-y-2 overflow-y-auto px-3 py-4 md:px-5">
@@ -782,7 +777,7 @@ function ChatAppInner() {
                                 ))}
                                 <div className="mt-1 flex flex-wrap items-center gap-2">
                                   <span className="text-[10px] tabular-nums text-[#7a8499]">
-                                    {formatChatTime(m.created_at)}
+                                    {formatChatTime(m.created_at, locale)}
                                   </span>
                                   {mine ? (
                                     <ReadTicks messageId={m.id} receipts={c.readReceipts} />
@@ -921,12 +916,12 @@ function ChatAppInner() {
                     <>
                       <div className="flex min-h-[44px] flex-1 items-center gap-2 rounded-2xl border border-red-200/80 bg-red-50/90 px-4 py-2.5 ring-1 ring-red-100">
                         <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500 shadow-[0_0_0_3px_rgba(239,68,68,0.25)]" aria-hidden />
-                        <span className="text-[15px] font-medium text-[#991b1b]">Запись {formatRecordTime(voice.elapsedSec)}</span>
+                        <span className="text-[15px] font-medium text-[#991b1b]">{tr("Recording", "Запись")} {formatRecordTime(voice.elapsedSec)}</span>
                       </div>
                       <button
                         type="button"
                         className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[#7a8499] transition hover:bg-[#f0f3f8] hover:text-[#b91c1c]"
-                        aria-label="Отменить запись"
+                        aria-label={tr("Cancel recording", "Отменить запись")}
                         onClick={() => voice.cancel()}
                       >
                         <X className="h-5 w-5" />
@@ -934,13 +929,13 @@ function ChatAppInner() {
                       <button
                         type="button"
                         className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#2b8fe6] text-white shadow-[0_4px_14px_-4px_rgba(43,143,230,0.65)] transition hover:bg-[#2180d9] active:scale-[0.98]"
-                        aria-label="Отправить голосовое"
+                        aria-label={tr("Send voice message", "Отправить голосовое")}
                         onClick={() => {
                           void (async () => {
                             voice.setError(null);
                             const blob = await voice.stop();
                             if (!blob || blob.size < 400) {
-                              voice.setError("Слишком короткая запись.");
+                              voice.setError(tr("Recording is too short.", "Слишком короткая запись."));
                               return;
                             }
                             const ext = extForVoiceMime(blob.type);
@@ -949,7 +944,7 @@ function ChatAppInner() {
                             try {
                               await c.uploadAttachment(file);
                             } catch (err) {
-                              voice.setError(err instanceof Error ? err.message : "Не удалось отправить");
+                              voice.setError(err instanceof Error ? err.message : tr("Failed to send.", "Не удалось отправить"));
                             }
                           })();
                         }}
@@ -978,7 +973,7 @@ function ChatAppInner() {
                         type="button"
                         disabled={!c.activeChatId || c.editingId !== null}
                         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#7a8499] transition hover:bg-[#edf4fc] hover:text-[#2b8fe6] disabled:cursor-not-allowed disabled:opacity-35"
-                        aria-label="Голосовое сообщение"
+                        aria-label={tr("Voice message", "Голосовое сообщение")}
                         onClick={() => {
                           void voice.start();
                         }}
@@ -1002,7 +997,7 @@ function ChatAppInner() {
         </section>
 
       {chatInfoOpen ? (
-        <Modal onClose={() => setChatInfoOpen(false)} title="Детали чата">
+        <Modal onClose={() => setChatInfoOpen(false)} title={tr("Chat details", "Детали чата")}>
           <div className="max-h-[70vh] overflow-y-auto">
             <div className="flex flex-col items-center text-center">
               <Avatar url={detailsAvatarUrl} name={detailsName} size="lg" />
@@ -1013,7 +1008,7 @@ function ChatAppInner() {
             </div>
             <div className="mt-8 space-y-5">
                 <div>
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#7a8499]">Активный чат</p>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#7a8499]">{tr("Active chat", "Активный чат")}</p>
                   <div className="rounded-xl bg-[#f8fafc] p-3 text-left ring-1 ring-[#e6eaf0]">
                     <p className="font-medium text-[#1c2434]">{active ? chatPartnerName(active) : "—"}</p>
                     <p className="mt-1 text-xs text-[#7a8499]">
@@ -1033,7 +1028,7 @@ function ChatAppInner() {
                 </div>
                 <div>
                   <p className="mb-2 flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-[#7a8499]">
-                    <ImageIcon className="h-3.5 w-3.5" /> Медиа
+                    <ImageIcon className="h-3.5 w-3.5" /> {tr("Media", "Медиа")}
                   </p>
                   {mediaInChat.length ? (
                     <div className="grid grid-cols-3 gap-1.5">
@@ -1053,11 +1048,11 @@ function ChatAppInner() {
                       ))}
                     </div>
                   ) : (
-                    <p className="text-sm text-[#aab3c5]">Нет вложений-изображений в этой беседе.</p>
+                    <p className="text-sm text-[#aab3c5]">{tr("No image/video attachments in this chat.", "Нет вложений-изображений в этой беседе.")}</p>
                   )}
                 </div>
                 <div>
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#7a8499]">Файлы</p>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#7a8499]">{tr("Files", "Файлы")}</p>
                   {filesInChat.length ? (
                     <ul className="space-y-1 text-sm">
                       {filesInChat.map((f, i) => (
@@ -1069,12 +1064,12 @@ function ChatAppInner() {
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-sm text-[#aab3c5]">Нет файлов.</p>
+                    <p className="text-sm text-[#aab3c5]">{tr("No files.", "Нет файлов.")}</p>
                   )}
                 </div>
                 <div>
                   <p className="mb-2 flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-[#7a8499]">
-                    <Link2 className="h-3.5 w-3.5" /> Ссылки
+                    <Link2 className="h-3.5 w-3.5" /> {tr("Links", "Ссылки")}
                   </p>
                   {linksInChat.length ? (
                     <ul className="space-y-1 text-sm">
@@ -1087,7 +1082,7 @@ function ChatAppInner() {
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-sm text-[#aab3c5]">Ссылок в сообщениях нет.</p>
+                    <p className="text-sm text-[#aab3c5]">{tr("No links in messages.", "Ссылок в сообщениях нет.")}</p>
                   )}
                 </div>
                 {active && (active.type === "GROUP" || active.type === "SUPERGROUP") ? (
@@ -1167,7 +1162,7 @@ function ChatAppInner() {
             setCtx(null);
           }}
           onDeleteForEveryone={() => {
-            const confirmed = window.confirm("Удалить сообщение у всех участников чата?");
+            const confirmed = window.confirm(tr("Delete message for everyone in this chat?", "Удалить сообщение у всех участников чата?"));
             if (!confirmed) return;
             void c.deleteMessage(ctx.message.id);
             setCtx(null);
@@ -1208,7 +1203,7 @@ function ChatAppInner() {
             setGroupStep(1);
             setGroupModal(false);
           }}
-          title="Новая группа"
+          title={tr("New group", "Новая группа")}
         >
           {groupStep === 1 ? (
             <>
@@ -1217,7 +1212,7 @@ function ChatAppInner() {
                 onChange={(e) => {
                   void c.searchGroupMembers(e.target.value);
                 }}
-                placeholder="Поиск по имени, username или email"
+                placeholder={tr("Search by name, username, or email", "Поиск по имени, username или email")}
                 className="w-full rounded-xl border border-[#e6eaf0] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#dceefa]"
               />
               <div className="mt-2 flex flex-wrap gap-2">
@@ -1233,7 +1228,7 @@ function ChatAppInner() {
               </div>
               <div className="mt-2 max-h-44 space-y-1 overflow-auto rounded-xl border border-[#e6eaf0] p-1.5">
                 {c.groupMemberCandidates.length === 0 ? (
-                  <p className="px-2 py-1 text-xs text-[#7a8499]">Введите минимум 1 символ для поиска участников.</p>
+                  <p className="px-2 py-1 text-xs text-[#7a8499]">{tr("Enter at least 1 character to search members.", "Введите минимум 1 символ для поиска участников.")}</p>
                 ) : (
                   c.groupMemberCandidates.map((u) => {
                     const checked = c.groupMembers.some((m) => m.id === u.id);
@@ -1272,13 +1267,13 @@ function ChatAppInner() {
               <input
                 value={c.groupTitle}
                 onChange={(e) => c.setGroupTitle(e.target.value)}
-                placeholder="Название группы"
+                placeholder={tr("Group name", "Название группы")}
                 className="w-full rounded-xl border border-[#e6eaf0] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#dceefa]"
               />
               <textarea
                 value={c.groupDescription}
                 onChange={(e) => c.setGroupDescription(e.target.value)}
-                placeholder="Описание группы"
+                placeholder={tr("Group description", "Описание группы")}
                 className="mt-2 w-full rounded-xl border border-[#e6eaf0] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#dceefa]"
               />
               <input
@@ -1329,11 +1324,11 @@ function ChatAppInner() {
       ) : null}
 
       {contactsOpen ? (
-        <Modal onClose={() => setContactsOpen(false)} title="Контакты">
+        <Modal onClose={() => setContactsOpen(false)} title={tr("Contacts", "Контакты")}>
           <input
             value={c.search}
             onChange={(e) => void c.searchPeople(e.target.value)}
-            placeholder="Имя или @username"
+            placeholder={tr("Name or @username", "Имя или @username")}
             className="w-full rounded-xl border border-[#e6eaf0] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#dceefa]"
           />
           <div className="mt-2 max-h-60 space-y-1 overflow-auto">
@@ -1364,17 +1359,17 @@ function ChatAppInner() {
             setChatSearchOpen(false);
             setChatSearchQuery("");
           }}
-          title="Поиск по сообщениям"
+          title={tr("Search messages", "Поиск по сообщениям")}
         >
           <input
             value={chatSearchQuery}
             onChange={(e) => setChatSearchQuery(e.target.value)}
-            placeholder="Введите слово или фразу"
+            placeholder={tr("Enter a word or phrase", "Введите слово или фразу")}
             className="w-full rounded-xl border border-[#e6eaf0] px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#dceefa]"
           />
           <div className="mt-2 max-h-72 space-y-1 overflow-auto">
             {chatSearchQuery.trim() && chatSearchMatches.length === 0 ? (
-              <p className="px-2 py-1 text-sm text-[#7a8499]">Совпадения не найдены.</p>
+              <p className="px-2 py-1 text-sm text-[#7a8499]">{tr("No matches found.", "Совпадения не найдены.")}</p>
             ) : null}
             {chatSearchMatches.map((m) => (
               <button
@@ -1391,7 +1386,7 @@ function ChatAppInner() {
                 }}
               >
                 <p className="line-clamp-2 text-[#1c2434]">{m.content}</p>
-                <p className="mt-1 text-[11px] text-[#7a8499]">{formatChatTime(m.created_at)}</p>
+                <p className="mt-1 text-[11px] text-[#7a8499]">{formatChatTime(m.created_at, locale)}</p>
               </button>
             ))}
           </div>
@@ -1406,8 +1401,8 @@ function snippetForTopic(c: ReturnType<typeof useChatController>, chatId: number
   const slice =
     topicId === "general" ? list.filter((m) => m.topic_id == null) : list.filter((m) => m.topic_id === topicId);
   const last = slice.at(-1);
-  if (!last) return "Нет сообщений";
-  return last.content?.slice(0, 42) || "Вложение";
+  if (!last) return "No messages";
+  return last.content?.slice(0, 42) || "Attachment";
 }
 
 function NavItem({
@@ -1508,9 +1503,9 @@ function ChatListRow({
             <div className="mt-0.5 flex items-center justify-between gap-2">
               <p className="truncate text-[12px] text-[#7a8499]">
                 {subtitle ? <span className="text-[#aab3c5]">{subtitle} · </span> : null}
-                {preview?.text ?? "Нет сообщений"}
+                {preview?.text ?? "No messages"}
               </p>
-              {unread > 0 ? <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#2b8fe6]" title="Новые сообщения" /> : null}
+              {unread > 0 ? <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#2b8fe6]" title="New messages" /> : null}
             </div>
           </div>
         </button>
@@ -1520,7 +1515,7 @@ function ChatListRow({
             onClick={onMarkUnread}
             className="mr-1 shrink-0 rounded-lg px-2 py-1 text-[10px] font-semibold text-[#5d6f87] opacity-0 ring-1 ring-[#d8e3f0] transition hover:bg-white group-hover:opacity-100"
           >
-            Непрочит.
+            Unread
           </button>
         ) : null}
       </div>
@@ -1655,6 +1650,7 @@ function ContextMenu({
   onForward: () => void;
   onPin: () => void;
 }) {
+  const { tr } = useLanguage();
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
@@ -1670,17 +1666,17 @@ function ContextMenu({
       onClick={(e) => e.stopPropagation()}
       data-keep-open="true"
     >
-      <MenuBtn onClick={onReply}>Ответить</MenuBtn>
-      <MenuBtn onClick={onForward}>Переслать</MenuBtn>
-      <MenuBtn onClick={onPin}>Закрепить в чате</MenuBtn>
+      <MenuBtn onClick={onReply}>{tr("Reply", "Ответить")}</MenuBtn>
+      <MenuBtn onClick={onForward}>{tr("Forward", "Переслать")}</MenuBtn>
+      <MenuBtn onClick={onPin}>{tr("Pin in chat", "Закрепить в чате")}</MenuBtn>
       {mine ? (
         <>
-          <MenuBtn onClick={onEdit}>Изменить</MenuBtn>
+          <MenuBtn onClick={onEdit}>{tr("Edit", "Изменить")}</MenuBtn>
           <MenuBtn onClick={onDeleteForMe} danger>
-            Удалить у меня
+            {tr("Delete for me", "Удалить у меня")}
           </MenuBtn>
           <MenuBtn onClick={onDeleteForEveryone} danger>
-            Удалить у всех
+            {tr("Delete for everyone", "Удалить у всех")}
           </MenuBtn>
         </>
       ) : null}
@@ -1711,8 +1707,9 @@ function ForwardModal({
   onClose: () => void;
   onPick: (id: number) => void;
 }) {
+  const { tr } = useLanguage();
   return (
-    <Modal onClose={onClose} title="Переслать в…">
+    <Modal onClose={onClose} title={tr("Forward to...", "Переслать в…")}>
       <div className="max-h-64 space-y-1 overflow-auto">
         {chats
           .filter((chat) => String(chat.id) !== currentId)

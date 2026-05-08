@@ -4,8 +4,10 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import { useLanguage } from "@/lib/language";
 
 export default function LoginPage() {
+  const { tr } = useLanguage();
   const router = useRouter();
   const [emailOrUsername, setEmailOrUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -24,7 +26,7 @@ export default function LoginPage() {
       localStorage.setItem("token", data.access_token);
       router.push("/chat");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed");
+      setError(err instanceof Error ? err.message : tr("Login failed", "Ошибка входа"));
     } finally {
       setLoading(false);
     }
@@ -33,18 +35,18 @@ export default function LoginPage() {
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-md items-center px-4">
       <form onSubmit={onSubmit} className="w-full rounded-2xl bg-white p-6 shadow-lg">
-        <h1 className="text-2xl font-semibold">Sign in</h1>
-        <p className="mt-1 text-sm text-gray-500">Welcome back to your messenger</p>
+        <h1 className="text-2xl font-semibold">{tr("Sign in", "Войти")}</h1>
+        <p className="mt-1 text-sm text-gray-500">{tr("Welcome back to your messenger", "С возвращением в мессенджер")}</p>
         <div className="mt-4 space-y-3">
-          <input className="w-full rounded-lg border p-2" placeholder="Email or username" value={emailOrUsername} onChange={(e) => setEmailOrUsername(e.target.value)} />
-          <input className="w-full rounded-lg border p-2" placeholder="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <input className="w-full rounded-lg border p-2" placeholder={tr("Email or username", "Почта или username")} value={emailOrUsername} onChange={(e) => setEmailOrUsername(e.target.value)} />
+          <input className="w-full rounded-lg border p-2" placeholder={tr("Password", "Пароль")} type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
         {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
         <button disabled={loading} className="mt-4 w-full rounded-lg bg-indigo-600 p-2 text-white">
-          {loading ? "Signing in..." : "Sign in"}
+          {loading ? tr("Signing in...", "Вход...") : tr("Sign in", "Войти")}
         </button>
         <p className="mt-3 text-sm text-gray-600">
-          No account? <Link href="/register" className="text-indigo-600">Register</Link>
+          {tr("No account?", "Нет аккаунта?")} <Link href="/register" className="text-indigo-600">{tr("Register", "Регистрация")}</Link>
         </p>
       </form>
     </main>

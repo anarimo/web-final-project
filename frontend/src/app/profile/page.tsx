@@ -4,8 +4,10 @@ import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, toAssetUrl } from "@/lib/api";
 import { User } from "@/lib/types";
+import { useLanguage } from "@/lib/language";
 
 export default function ProfilePage() {
+  const { language, setLanguage, tr } = useLanguage();
   const [me, setMe] = useState<User | null>(null);
   const [draft, setDraft] = useState<User | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -52,7 +54,7 @@ export default function ProfilePage() {
       setDraft(updated);
       setIsEditing(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Update failed");
+      setError(err instanceof Error ? err.message : tr("Update failed", "Ошибка обновления"));
     } finally {
       setSaving(false);
     }
@@ -71,7 +73,7 @@ export default function ProfilePage() {
       setMe(user);
       setDraft(user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Avatar upload failed");
+      setError(err instanceof Error ? err.message : tr("Avatar upload failed", "Ошибка загрузки фото"));
     } finally {
       setAvatarUploading(false);
       input.value = "";
@@ -87,7 +89,7 @@ export default function ProfilePage() {
       setMe(user);
       setDraft(user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Avatar removal failed");
+      setError(err instanceof Error ? err.message : tr("Avatar removal failed", "Ошибка удаления фото"));
     } finally {
       setAvatarRemoving(false);
     }
@@ -99,9 +101,9 @@ export default function ProfilePage() {
     <main className="flex min-h-screen items-center justify-center bg-[#1c2434]/40 p-4 backdrop-blur-sm">
       <div className="max-h-[85vh] w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-[#e6eaf0]">
         <div className="flex items-center justify-between border-b border-[#e6eaf0] px-4 py-3">
-          <p className="font-semibold text-[#1c2434]">{isEditing ? "Изменить профиль" : "Мой профиль"}</p>
+          <p className="font-semibold text-[#1c2434]">{isEditing ? tr("Edit profile", "Изменить профиль") : tr("My profile", "Мой профиль")}</p>
           <Link href="/chat" className="rounded-lg px-2 py-1 text-sm text-[#7a8499] transition hover:bg-[#f0f3f8]">
-            Закрыть
+            {tr("Close", "Закрыть")}
           </Link>
         </div>
         <div className="max-h-[calc(85vh-58px)] overflow-y-auto p-4">
@@ -116,8 +118,22 @@ export default function ProfilePage() {
               )}
               <p className="mt-3 text-lg font-semibold text-[#1c2434]">{me.display_name}</p>
               <p className="text-sm text-[#7a8499]">@{me.username}</p>
-              <p className="mt-2 text-sm text-[#526072]">{me.bio?.trim() || "Био не заполнено"}</p>
-              <p className="mt-1 text-xs text-[#7a8499]">{me.status_text?.trim() || "Статус не указан"}</p>
+              <p className="mt-2 text-sm text-[#526072]">{me.bio?.trim() || tr("Bio is empty", "Био не заполнено")}</p>
+              <p className="mt-1 text-xs text-[#7a8499]">{me.status_text?.trim() || tr("Status is not set", "Статус не указан")}</p>
+
+              <div className="mt-4 w-full rounded-xl border border-[#e6eaf0] bg-[#f8fafc] px-3 py-2 text-left">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#7a8499]">{tr("Language", "Язык")}</p>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <p className="text-sm text-[#1c2434]">{language === "en" ? "English" : "Русский"}</p>
+                  <button
+                    type="button"
+                    onClick={() => setLanguage(language === "en" ? "ru" : "en")}
+                    className="rounded-lg border border-[#dbe3ef] px-3 py-1.5 text-sm text-[#526072] transition hover:bg-white"
+                  >
+                    {language === "en" ? "Switch to Russian" : "Switch to English"}
+                  </button>
+                </div>
+              </div>
 
               <button
                 type="button"
@@ -128,7 +144,7 @@ export default function ProfilePage() {
                   setIsEditing(true);
                 }}
               >
-                Изменить данные
+                {tr("Edit details", "Изменить данные")}
               </button>
             </div>
           ) : (
@@ -153,7 +169,7 @@ export default function ProfilePage() {
                       disabled={avatarUploading || avatarRemoving}
                       className="w-fit rounded-md border border-red-200 px-2.5 py-1.5 text-sm text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      {avatarRemoving ? "Removing..." : "Удалить фото"}
+                      {avatarRemoving ? tr("Removing...", "Удаление...") : tr("Remove photo", "Удалить фото")}
                     </button>
                   ) : null}
                 </div>
@@ -186,7 +202,7 @@ export default function ProfilePage() {
               {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
               <div className="mt-4 flex items-center gap-2">
                 <button disabled={saving} className="rounded-lg bg-indigo-600 px-4 py-2 text-white">
-                  {saving ? "Saving..." : "Сохранить"}
+                  {saving ? tr("Saving...", "Сохранение...") : tr("Save", "Сохранить")}
                 </button>
                 <button
                   type="button"
@@ -197,7 +213,7 @@ export default function ProfilePage() {
                     setIsEditing(false);
                   }}
                 >
-                  Отмена
+                  {tr("Cancel", "Отмена")}
                 </button>
               </div>
             </form>
