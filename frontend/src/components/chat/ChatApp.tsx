@@ -1481,8 +1481,6 @@ function ChatListRow({
   toAssetUrl: (p?: string | null) => string;
 }) {
   const title = chatPartnerName(chat);
-  const subtitle =
-    chat.type === "PRIVATE" && chat.peer_user ? `@${chat.peer_user.username}` : (chat.title ? "" : `#${chat.id}`);
   return (
     <div className="group mx-2 my-1 md:mx-3">
       <div
@@ -1502,7 +1500,6 @@ function ChatListRow({
             </div>
             <div className="mt-0.5 flex items-center justify-between gap-2">
               <p className="truncate text-[12px] text-[#7a8499]">
-                {subtitle ? <span className="text-[#aab3c5]">{subtitle} · </span> : null}
                 {preview?.text ?? "No messages"}
               </p>
               {unread > 0 ? <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#2b8fe6]" title="New messages" /> : null}
